@@ -1,0 +1,8 @@
+numpy
+sounddevice
+mido
+python-rtmidi
+customtkinter
+scipy
+matplotlib
+pydantic
