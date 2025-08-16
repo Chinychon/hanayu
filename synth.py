@@ -1,58 +1,82 @@
-import customtkinter as ctk
+import sys
+import logging
+from logging_config import *
+from PySide6.QtWidgets import QApplication, QMainWindow, QWidget, QVBoxLayout
+from PySide6.QtCore import QTimer
 from audio.engine import AudioEngine
-from midi.handler import MidiHandler, midi_to_freq
-from ui.oscillator_panel import OscillatorPanel
-from ui.adsr_panel import ADSRPanel
+from midi.handler import MidiHandler
+from audio.utils import midi_to_freq
 from state import SynthState
-from ui import theme
+from ui.oscilloscope import OscilloscopeWidget
+from ui.synth_ui import SynthUI
+from queue import Empty, Queue
+import numpy as np
 
-class SynthApp(ctk.CTk):
+osc_display_buffer = 512  # Set this to any value you want for the oscilloscope
+
+class SynthApp(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.title("Polyphonic Synthesizer")
-        self.geometry("1100x750")
-        ctk.set_appearance_mode("dark")
+        self.setWindowTitle("Hanayu Synthesizer")
+        self.setGeometry(100, 100, 1200, 800)
 
-        # Create the central state object
-        self.state = SynthState()
+        self.synth_state = SynthState()
+        self.envelope_queue = Queue()
+        self.plot_control_queue = Queue()
+        self.audio_engine = AudioEngine(self.synth_state, self.envelope_queue, self.plot_control_queue)
 
-        self.audio_engine = AudioEngine(self.state)
+        self.central_widget = QWidget()
+        self.setCentralWidget(self.central_widget)
+        self.layout = QVBoxLayout(self.central_widget)
+
+        self.synth_ui = SynthUI(self.synth_state, self.envelope_queue, self.plot_control_queue)
+        self.layout.addWidget(self.synth_ui)
+
+        self.oscilloscope = OscilloscopeWidget(display_buffer=osc_display_buffer)
+        self.layout.addWidget(self.oscilloscope)
+
         self.midi_handler = MidiHandler(
             note_on_callback=self.handle_note_on,
             note_off_callback=self.handle_note_off
         )
-
-        self.main_frame = ctk.CTkFrame(self, fg_color="transparent")
-        self.main_frame.pack(padx=theme.PADDING, pady=theme.PADDING, fill="both", expand=True)
-        self.main_frame.grid_columnconfigure((0, 1), weight=1)
-        self.main_frame.grid_rowconfigure(0, weight=1)
-
-        self.osc1_panel = OscillatorPanel(self.main_frame, osc_num=1, title="Oscillator 1", state=self.state, audio_engine=self.audio_engine, corner_radius=theme.CORNER_RADIUS)
-        self.osc1_panel.grid(row=0, column=0, padx=theme.PADDING, pady=theme.PADDING, sticky="nsew")
         
-        self.osc2_panel = OscillatorPanel(self.main_frame, osc_num=2, title="Oscillator 2", state=self.state, audio_engine=self.audio_engine, corner_radius=theme.CORNER_RADIUS)
-        self.osc2_panel.grid(row=0, column=1, padx=theme.PADDING, pady=theme.PADDING, sticky="nsew")
+        self.timer = QTimer(self)
+        self.timer.setInterval(16) # ~60 FPS
+        self.timer.timeout.connect(self.update_ui)
 
-        adsr_frame = ADSRPanel(self, state=self.state, corner_radius=0)
-        adsr_frame.pack(padx=theme.PADDING, pady=theme.PADDING, fill="x", side="bottom")
-
+    def start_engines(self):
+        """Start the background threads after the main window is shown."""
         self.midi_handler.start_listening()
-        self.protocol("WM_DELETE_WINDOW", self.on_closing)
+        self.audio_engine.start()
+        self.timer.start()
+
+    def update_ui(self):
+        """Pulls data from the audio engine's buffer and updates the UI."""
+        audio_data = self.audio_engine.get_osc_buffer()
+        if audio_data is not None:
+            try:
+                self.oscilloscope.update_plot(audio_data)
+            except Exception as e:
+                logging.error(f"Oscilloscope plot error: {repr(e)}")
 
     def handle_note_on(self, note, velocity):
-        self.audio_engine.play_note(midi_to_freq(note), velocity)
+        self.audio_engine.play_note(note, velocity)
 
     def handle_note_off(self, note):
-        self.audio_engine.stop_note(midi_to_freq(note))
+        self.audio_engine.stop_note(note)
 
-    def on_closing(self):
-        if self.audio_engine.stream:
-            self.audio_engine.stream.stop()
-            self.audio_engine.stream.close()
+    def closeEvent(self, event):
+        self.timer.stop()
+        self.audio_engine.stop()
         self.midi_handler.stop_listening()
         self.midi_handler.close_port()
-        self.destroy()
+        event.accept()
 
 if __name__ == "__main__":
-    app = SynthApp()
-    app.mainloop()
+    app = QApplication(sys.argv)
+    window = SynthApp()
+    window.show()
+    
+    QTimer.singleShot(100, window.start_engines)
+    
+    sys.exit(app.exec())
