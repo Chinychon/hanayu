@@ -1,0 +1,67 @@
+QMainWindow, QWidget {
+    background-color: #282c34;
+    color: #abb2bf;
+    font-family: "Roboto", sans-serif;
+}
+QGroupBox {
+    border: 1px solid #3b4048;
+    border-radius: 5px;
+    margin-top: 1ex;
+    font-weight: bold;
+}
+QGroupBox::title {
+    subcontrol-origin: margin;
+    subcontrol-position: top center;
+    padding: 0 3px;
+}
+QDial {
+    background: transparent;
+    border: none;
+}
+QDial::handle {
+    background: #00f6ff;
+    border-radius: 3px;
+}
+QLabel {
+    font-size: 10pt;
+}
+QPushButton {
+    background-color: #3b4048;
+    border: 1px solid #61afef;
+    border-radius: 5px;
+    padding: 5px;
+}
+QPushButton:hover {
+    background-color: #4b5263;
+}
+QPushButton:pressed {
+    background-color: #61afef;
+}
+QDial:focus {
+    border: 1px solid #61afef;
+}
+QCheckBox::indicator {
+    width: 13px;
+    height: 13px;
+    border: 1px solid #61afef;
+    border-radius: 3px;
+}
+QCheckBox::indicator:checked {
+    background-color: #61afef;
+}
+QSlider::groove:vertical {
+    border: 1px solid #3b4048;
+    width: 4px;
+    background: #21252b;
+    margin: 0px;
+}
+QSlider::handle:vertical {
+    background: #00f6ff;
+    height: 12px;
+    border-radius: 2px;
+    margin: -4px;
+}
+ToggleSwitch {
+    background-color: #21252b;
+    border-radius: 12px;
+}
