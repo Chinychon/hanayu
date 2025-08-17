@@ -17,7 +17,7 @@ class SynthApp(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Hanayu Wavetable Synthesizer")
-        self.setGeometry(100, 100, 1200, 800)
+        self.setGeometry(100, 100, 1400, 800)
 
         self.synth_state = SynthState()
         self.envelope_queue = Queue()
@@ -46,53 +46,44 @@ class SynthApp(QMainWindow):
         self.warm_up_jit()
 
     def warm_up_jit(self):
-        """
-        Warms up the Numba JIT compiler by calling the polyphonic voice processor
-        with dummy data. This prevents audio dropouts on the first note.
-        """
+        """ W-w-w-warm up the JIT """
         frames = 128
         output_buffer = np.zeros((frames, 2), dtype=np.float32)
-        
         dummy_active_indices = np.array([0], dtype=np.int32)
         dummy_voice_active_mask = np.zeros(MAX_VOICES, dtype=np.bool_)
         dummy_voice_active_mask[0] = True
-        
         dummy_voice_notes = np.zeros(MAX_VOICES, dtype=np.int32)
         dummy_voice_ages = np.zeros(MAX_VOICES, dtype=np.float32)
         dummy_voice_velocities = np.zeros(MAX_VOICES, dtype=np.float32)
         dummy_voice_velocities[0] = 1.0
-        
         dummy_osc_phases = np.zeros((MAX_VOICES, MAX_UNISON_VOICES), dtype=np.float32)
         dummy_osc_freqs = np.zeros((MAX_VOICES, MAX_UNISON_VOICES), dtype=np.float32)
         dummy_osc_pans = np.zeros((MAX_VOICES, MAX_UNISON_VOICES), dtype=np.float32)
         dummy_osc_num_unison = np.ones(MAX_VOICES, dtype=np.int32)
-        
-        dummy_env_state_int = np.zeros(MAX_VOICES, dtype=np.int32)
-        dummy_env_level = np.zeros(MAX_VOICES, dtype=np.float32)
-        dummy_env_counter = np.zeros(MAX_VOICES, dtype=np.int32)
-        dummy_env_attack_start_level = np.zeros(MAX_VOICES, dtype=np.float32)
-        dummy_env_release_start_level = np.zeros(MAX_VOICES, dtype=np.float32)
-        
-        dummy_filter_z1 = np.zeros((MAX_VOICES, 2), dtype=np.float32)
-        dummy_filter_z2 = np.zeros((MAX_VOICES, 2), dtype=np.float32)
-        dummy_filter_g = np.zeros(MAX_VOICES, dtype=np.float32)
-        dummy_filter_k = np.zeros(MAX_VOICES, dtype=np.float32)
+        dummy_env_state = np.zeros((MAX_VOICES, 5), dtype=np.float32)
+        dummy_morph_env_state = np.zeros((MAX_VOICES, 5), dtype=np.float32)
+        dummy_filter_state = np.zeros((MAX_VOICES, 6), dtype=np.float32)
+        dummy_sub_osc_phases = np.zeros(MAX_VOICES, dtype=np.float32)
+
+        osc1_params = (True, 0.5, 0.5, 0.5, False, 0.5)
+        osc2_params = (True, 0.5, 0, 1, 0.0, 0.0, 0.0)
+        lfo_filter_params = (True, 0, 0.0, 1.0, 0.0)
+        lfo_osc1_x_params = (True, 0, 0.0, 1.0, 0.0)
+        lfo_osc1_y_params = (True, 0, 0.0, 1.0, 0.0)
+        adsr_params = (0.01, 0.1, 0.7, 0.2, 0.5)
+        morph_adsr_params = (True, 0.1, 0.2, 0.5, 0.3, 0.5)
+        filter_params = (True, 0.5, 0.5, 0)
 
         poly_voice_process_jit(
             output_buffer, frames, dummy_active_indices, 1.0,
             self.audio_engine.osc1_wavetable, self.audio_engine.osc2_wavetable, 44100,
-            True, 0.5, 0.5, 0.5, # osc1
-            True, 0.5, 0, 1, 0.5, # osc2
-            0, 0.0, # mod
-            0.01, 0.1, 0.7, 0.2, 0.5, # adsr
-            True, 0.5, 0.5, 0, # filter
+            osc1_params, osc2_params, lfo_filter_params, lfo_osc1_x_params, lfo_osc1_y_params, adsr_params, morph_adsr_params, filter_params,
             dummy_voice_active_mask, dummy_voice_notes, dummy_voice_ages, dummy_voice_velocities,
             dummy_osc_phases, dummy_osc_freqs, dummy_osc_pans, dummy_osc_num_unison,
             dummy_osc_phases, dummy_osc_freqs, dummy_osc_pans, dummy_osc_num_unison,
-            dummy_env_state_int, dummy_env_level, dummy_env_counter, dummy_env_attack_start_level, dummy_env_release_start_level,
-            dummy_filter_z1, dummy_filter_z2, dummy_filter_g, dummy_filter_k
+            dummy_sub_osc_phases,
+            dummy_env_state, dummy_morph_env_state, dummy_filter_state
         )
-        
         soft_clip(output_buffer)
         logging.info("JIT compiler warmed up.")
 

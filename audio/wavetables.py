@@ -16,7 +16,7 @@ def generate_square():
     return square(np.linspace(0, 2 * np.pi, TABLE_SIZE, endpoint=False))
 
 def generate_triangle():
-    return np.abs(sawtooth(np.linspace(0, 2 * np.pi, TABLE_SIZE, endpoint=False), 0.5)) * 2 - 1
+    return sawtooth(np.linspace(0, 2 * np.pi, TABLE_SIZE, endpoint=False), 0.5)
 
 def generate_additive():
     t = np.linspace(0, 2 * np.pi, TABLE_SIZE, endpoint=False)
@@ -101,6 +101,7 @@ class WavetableStore:
         # For efficient lookup in the JIT code, we need a contiguous numpy array
         # and a list to map indices to names.
         self.wavetable_1d_names = list(self.wavetables_1d.keys())
+        self.wavetable_1d_names_osc2 = ["Harmonics", "Pulse", "Additive", "Noise", "Custom"]
         self.wavetable_1d_array = np.array(list(self.wavetables_1d.values()), dtype=np.float32)
 
     def normalize_wavetables(self):
