@@ -5,13 +5,15 @@ import sounddevice as sd
 from queue import Queue, Empty
 import threading
 import time
-from constants import MAX_UNISON_VOICES, OSCILLATOR_WAVEFORMS as WAVEFORMS
-from .oscillator import Oscillator
+from constants import MAX_UNISON_VOICES
+from .wavetables import wavetable_store
 from .filter import Filter
 from .utils import midi_to_freq, soft_clip, poly_voice_process_jit
+from state import ModTarget
 
 MAX_VOICES = 32
 MAX_EVENTS_PER_BLOCK = 32
+MOD_TARGET_MAP = {target: i for i, target in enumerate(ModTarget.__args__)}
 
 def cents_to_ratio(cents):
     return 2**(cents / 1200)
@@ -19,32 +21,28 @@ def cents_to_ratio(cents):
 def create_unison_params(settings, base_freq):
     freqs = np.zeros(MAX_UNISON_VOICES, dtype=np.float32)
     pans = np.zeros(MAX_UNISON_VOICES, dtype=np.float32)
-    phases = np.zeros(MAX_UNISON_VOICES, dtype=np.float32)
     
-    freqs[0] = base_freq * cents_to_ratio(settings.detune_cents)
+    num_voices = settings.unison_voices
+    if num_voices == 1:
+        freqs[0] = base_freq
+        pans[0] = 0.5
+        return freqs, pans, 1
+
+    detune_cents = settings.detune_cents
+    spread_cents = settings.unison_spread_cents
+    
+    # Center voice
+    freqs[0] = base_freq * cents_to_ratio(detune_cents)
     pans[0] = 0.5
-    phases[0] = 0.0
-    num_voices = 1
-
-    if settings.unison_voices > 0:
-        freq_list = [freqs[0]]
-        pan_list = [pans[0]]
-        num_side_voices = settings.unison_voices
+    
+    # Side voices
+    for i in range(1, num_voices):
+        detune_amount = (i / (num_voices - 1) - 0.5) * 2 * spread_cents
+        pan = 0.5 + (i / (num_voices - 1) - 0.5)
+        freqs[i] = base_freq * cents_to_ratio(detune_cents + detune_amount)
+        pans[i] = pan
         
-        for i in range(1, num_side_voices + 1):
-            detune_amount = i * settings.unison_spread_cents / num_side_voices
-            pan = 0.5 + ((-1)**i) * i / (num_side_voices + 1) * 0.5
-            freq_list.append(base_freq * cents_to_ratio(settings.detune_cents + detune_amount))
-            pan_list.append(pan)
-            freq_list.append(base_freq * cents_to_ratio(settings.detune_cents - detune_amount))
-            pan_list.append(1.0 - pan)
-        
-        num_voices = len(freq_list)
-        freqs[:num_voices] = freq_list
-        pans[:num_voices] = pan_list
-        phases[1:num_voices] = np.random.rand(num_voices - 1) * 1024
-
-    return freqs, pans, phases, num_voices
+    return freqs, pans, num_voices
 
 class AudioEngine:
     def __init__(self, synth_state, envelope_queue, plot_control_queue):
@@ -53,12 +51,12 @@ class AudioEngine:
         self.note_event_queue = Queue()
         self.output_buffer = np.zeros((self.synth_state.blocksize, 2), dtype=np.float32)
         
-        self.osc_buffers = [np.zeros(self.synth_state.blocksize, dtype=np.float32) for _ in range(2)]
-        self.osc_write_idx = 0
-        self.osc_lock = threading.Lock()
+        self.plot_control_queue = plot_control_queue
+        self.plot_buffer = np.zeros(self.synth_state.blocksize, dtype=np.float32)
+        self.plot_lock = threading.Lock()
 
-        self.osc1_wavetable = Oscillator(self.sample_rate).wavetable
-        self.osc2_wavetable = Oscillator(self.sample_rate).wavetable
+        self.osc1_wavetable = wavetable_store.wavetable_2d
+        self.osc2_wavetable = wavetable_store.wavetable_1d_array
         self.filter = Filter(self.sample_rate)
         self.filter_generation = -1
 
@@ -96,9 +94,9 @@ class AudioEngine:
             device=getattr(self.synth_state, 'device', None)
         )
 
-    def get_osc_buffer(self):
-        with self.osc_lock:
-            return self.osc_buffers[1 - self.osc_write_idx]
+    def get_plot_buffer(self):
+        with self.plot_lock:
+            return self.plot_buffer.copy()
 
     def start(self):
         if not self.stream.active:
@@ -146,8 +144,8 @@ class AudioEngine:
                     self.voice_ages[v_idx] = time.time()
                     self.voice_velocities[v_idx] = velocity / 127.0
                     
-                    self.osc1_freqs[v_idx], self.osc1_pans[v_idx], self.osc1_phases[v_idx], self.osc1_num_unison[v_idx] = create_unison_params(self.synth_state.osc1, base_freq)
-                    self.osc2_freqs[v_idx], self.osc2_pans[v_idx], self.osc2_phases[v_idx], self.osc2_num_unison[v_idx] = create_unison_params(self.synth_state.osc2, base_freq)
+                    self.osc1_freqs[v_idx], self.osc1_pans[v_idx], self.osc1_num_unison[v_idx] = create_unison_params(self.synth_state.osc1, base_freq)
+                    self.osc2_freqs[v_idx], self.osc2_pans[v_idx], self.osc2_num_unison[v_idx] = create_unison_params(self.synth_state.osc2, base_freq)
                     
                     self.env_attack_start_level[v_idx] = self.env_level[v_idx]
                     self.env_state_int[v_idx] = 0
@@ -194,6 +192,13 @@ class AudioEngine:
         target_gain = 1.0 / np.sqrt(max(1, num_non_releasing_voices))
         self.gain_compensation += 0.1 * (target_gain - self.gain_compensation)
 
+        s = self.synth_state
+        osc1, osc2, adsr, flt = s.osc1, s.osc2, s.adsr, s.filter
+        
+        wave_a_idx = wavetable_store.wavetable_1d_names.index(osc2.wave_a)
+        wave_b_idx = wavetable_store.wavetable_1d_names.index(osc2.wave_b)
+        mod_target_int = MOD_TARGET_MAP[osc1.mod_target]
+
         (
             self.osc1_phases, self.osc2_phases,
             self.env_state_int, self.env_level, self.env_counter,
@@ -201,11 +206,12 @@ class AudioEngine:
             self.voice_active_mask
         ) = poly_voice_process_jit(
             self.output_buffer, frames, active_indices, self.gain_compensation,
-            self.osc1_wavetable, self.osc2_wavetable, self.sample_rate, 1024,
-            self.synth_state.osc1.enabled, WAVEFORMS.index(self.synth_state.osc1.waveform), self.synth_state.osc1.gain,
-            self.synth_state.osc2.enabled, WAVEFORMS.index(self.synth_state.osc2.waveform), self.synth_state.osc2.gain,
-            self.synth_state.adsr.attack_s, self.synth_state.adsr.decay_s, self.synth_state.adsr.sustain_level, self.synth_state.adsr.release_s, self.synth_state.adsr.curve,
-            self.synth_state.filter.enabled, self.filter.target_g, self.filter.target_k, filter_type_map[self.synth_state.filter.filter_type],
+            self.osc1_wavetable, self.osc2_wavetable, self.sample_rate,
+            osc1.enabled, osc1.gain, osc1.morph_x, osc1.morph_y,
+            osc2.enabled, osc2.gain, wave_a_idx, wave_b_idx, osc2.morph,
+            mod_target_int, osc1.mod_amount,
+            adsr.attack_s, adsr.decay_s, adsr.sustain_level, adsr.release_s, adsr.curve,
+            flt.enabled, self.filter.target_g, self.filter.target_k, filter_type_map[flt.filter_type],
             self.voice_active_mask, self.voice_notes, self.voice_ages, self.voice_velocities,
             self.osc1_phases, self.osc1_freqs, self.osc1_pans, self.osc1_num_unison,
             self.osc2_phases, self.osc2_freqs, self.osc2_pans, self.osc2_num_unison,
@@ -216,9 +222,8 @@ class AudioEngine:
         self.output_buffer *= self.synth_state.master_gain
         outdata[:] = soft_clip(self.output_buffer)
         
-        with self.osc_lock:
-            self.osc_buffers[self.osc_write_idx][:] = outdata[:, 0]
-            self.osc_write_idx = 1 - self.osc_write_idx
+        with self.plot_lock:
+            self.plot_buffer[:] = outdata[:, 0]
 
     def play_note(self, note, velocity):
         self.note_event_queue.put(("note_on", note, velocity))
