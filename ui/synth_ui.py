@@ -140,16 +140,6 @@ class ADSRWidget(GroupBoxWidget):
         controls_layout.addWidget(self.release_dial)
         self.group_layout.addLayout(controls_layout)
 
-        curve_layout = QHBoxLayout()
-        curve_layout.addStretch()
-        curve_layout.addWidget(QLabel("Linear"))
-        self.curve_toggle = ToggleSwitch()
-        self.curve_toggle.toggled.connect(self.update_curve)
-        curve_layout.addWidget(self.curve_toggle)
-        curve_layout.addWidget(QLabel("Exponential"))
-        curve_layout.addStretch()
-        self.group_layout.addLayout(curve_layout)
-
         self.update_plot()
 
     def update_plot(self):
@@ -164,12 +154,8 @@ class ADSRWidget(GroupBoxWidget):
         sustain_points = int(num_points * (1.0 / total_time))
         release_points = num_points - attack_points - decay_points - sustain_points
 
-        curve_power = 1 / adsr.curve if adsr.curve > 0 else 1
-        
-        y[:attack_points] = np.linspace(0, 1, attack_points) ** curve_power
-        y[attack_points:attack_points+decay_points] = (1 - np.linspace(0, 1, decay_points) ** curve_power) * (1 - adsr.sustain_level) + adsr.sustain_level
         y[attack_points+decay_points:attack_points+decay_points+sustain_points] = adsr.sustain_level
-        y[attack_points+decay_points+sustain_points:] = adsr.sustain_level * (1 - np.linspace(0, 1, release_points) ** curve_power)
+        y[attack_points+decay_points+sustain_points:] = adsr.sustain_level * (1 - np.linspace(0, 1, release_points))
 
         self.plot_curve.setData(x, y)
 
@@ -184,9 +170,6 @@ class ADSRWidget(GroupBoxWidget):
         self.update_plot()
     def update_release(self, value):
         self.synth_state.update_adsr('release_s', value / 100.0)
-        self.update_plot()
-    def update_curve(self, value):
-        self.synth_state.update_adsr('curve', 0.5 if value else 1.0)
         self.update_plot()
 
 class FilterWidget(GroupBoxWidget):

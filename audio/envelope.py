@@ -1,51 +1,5 @@
 import numpy as np
-import numba
-
-@numba.njit
-def adsr_process(frames, state_int, level, counter, attack_samples, decay_samples, release_samples, 
-                 attack_start_level, release_start_level, sustain_level, curve):
-    output = np.zeros(frames, dtype=np.float32)
-    for i in range(frames):
-        if state_int == 0: # attack
-            if counter >= attack_samples:
-                level = 1.0
-                state_int = 1 # decay
-                counter = 0
-            else:
-                progress = counter / attack_samples
-                curved_progress = progress ** (1 - curve)
-                level = attack_start_level + (1.0 - attack_start_level) * curved_progress
-                counter += 1
-        
-        elif state_int == 1: # decay
-            if counter >= decay_samples:
-                level = sustain_level
-                state_int = 2 # sustain
-            else:
-                progress = counter / decay_samples
-                curved_progress = progress ** (1 - curve)
-                level = 1.0 - (1.0 - sustain_level) * curved_progress
-                counter += 1
-
-        elif state_int == 2: # sustain
-            level = sustain_level
-
-        elif state_int == 3: # release
-            if counter >= release_samples:
-                level = 0.0
-                state_int = 4 # idle
-            else:
-                progress = counter / release_samples
-                curved_progress = progress ** (1 - curve)
-                level = release_start_level * (1 - curved_progress)
-                counter += 1
-        
-        else: # idle
-            level = 0.0
-        
-        output[i] = level
-        
-    return output, state_int, level, counter
+from .utils import adsr_process
 
 class ADSREnvelope:
     def __init__(self, sample_rate, attack_s=0.01, decay_s=0.1, sustain_level=0.7, release_s=0.2, curve=0.5):
@@ -78,7 +32,7 @@ class ADSREnvelope:
         self.decay_samples = max(1, int(self.decay_s * self.sample_rate))
 
     def note_off(self):
-        if self._state != 'idle':
+        if self._state != 'idle' and self._state != 'release':
             self._state = 'release'
             self._state_int = 3
             self.release_start_level = self._level

@@ -1,7 +1,6 @@
 # state.py
 from pydantic import BaseModel, Field
 from typing import Literal
-from constants import OSCILLATOR_WAVEFORMS, FILTER_TYPES
 
 Waveform = Literal["sine", "sawtooth", "square", "triangle"]
 FilterType = Literal["Low Pass", "High Pass", "Band Pass"]
@@ -19,7 +18,7 @@ class ADSRState(BaseModel):
     decay_s: float = Field(0.2, ge=0.0, le=2.0)
     sustain_level: float = Field(0.6, ge=0.0, le=1.0)
     release_s: float = Field(0.3, ge=0.0, le=5.0)
-    curve: float = Field(0.5, ge=0.0, le=1.0)
+    curve: float = Field(0.5, ge=0.0, le=0.99)
     generation: int = 0
 
 class FilterState(BaseModel):
@@ -27,6 +26,7 @@ class FilterState(BaseModel):
     filter_type: FilterType = "Low Pass"
     cutoff: float = Field(1000.0, ge=20.0, le=20000.0)
     resonance: float = Field(0.5, ge=0.1, le=10.0)
+    generation: int = 0
 
 class SynthState(BaseModel):
     osc1: OscillatorState = OscillatorState()
@@ -51,6 +51,6 @@ class SynthState(BaseModel):
         new_adsr_state = self.adsr.copy(update={param: value, 'generation': self.adsr.generation + 1})
         self.adsr = new_adsr_state
 
-    def update_filter(self, param: str, value: float):
-        new_filter_state = self.filter.copy(update={param: value})
+    def update_filter(self, param: str, value: any):
+        new_filter_state = self.filter.copy(update={param: value, 'generation': self.filter.generation + 1})
         self.filter = new_filter_state
