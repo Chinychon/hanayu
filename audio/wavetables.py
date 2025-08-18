@@ -1,38 +1,51 @@
 # audio/wavetables.py
 import numpy as np
-from scipy.signal import sawtooth, square
-
-TABLE_SIZE = 2048
+from numba import njit
+from constants import TABLE_SIZE
 
 # --- 1D Waveform Generation ---
 
+@njit(cache=True)
 def generate_sine():
-    return np.sin(np.linspace(0, 2 * np.pi, TABLE_SIZE, endpoint=False))
+    t = np.arange(TABLE_SIZE, dtype=np.float32) * (2 * np.pi / TABLE_SIZE)
+    return np.sin(t)
 
+@njit(cache=True)
 def generate_saw():
-    return sawtooth(np.linspace(0, 2 * np.pi, TABLE_SIZE, endpoint=False))
+    t = np.arange(TABLE_SIZE, dtype=np.float32) * (2 / TABLE_SIZE)
+    return 2 * (t - np.floor(t + 0.5))
 
+@njit(cache=True)
 def generate_square():
-    return square(np.linspace(0, 2 * np.pi, TABLE_SIZE, endpoint=False))
+    t = np.arange(TABLE_SIZE, dtype=np.float32) * (2 * np.pi / TABLE_SIZE)
+    return np.sign(np.sin(t))
 
+@njit(cache=True)
 def generate_triangle():
-    return sawtooth(np.linspace(0, 2 * np.pi, TABLE_SIZE, endpoint=False), 0.5)
+    t = np.arange(TABLE_SIZE, dtype=np.float32) * (2 / TABLE_SIZE)
+    val = 2 * np.abs(2 * (t - np.floor(t + 0.5))) - 1
+    return val
 
+@njit(cache=True)
 def generate_additive():
-    t = np.linspace(0, 2 * np.pi, TABLE_SIZE, endpoint=False)
+    t = np.arange(TABLE_SIZE, dtype=np.float32) * (2 * np.pi / TABLE_SIZE)
     wt = np.zeros(TABLE_SIZE, dtype=np.float32)
     for h in range(1, 12):
         wt += np.sin(h * t) / h
     return wt
 
+@njit(cache=True)
 def generate_pulse():
-    return square(np.linspace(0, 2 * np.pi, TABLE_SIZE, endpoint=False), duty=0.2)
+    t = np.arange(TABLE_SIZE, dtype=np.float32) * (2 * np.pi / TABLE_SIZE)
+    return np.sign(np.sin(t) - 0.8)  # Approximate pulse wave
 
+@njit(cache=True)
 def generate_harmonics():
     """ A waveform with a rich, bright harmonic series """
-    t = np.linspace(0, 2 * np.pi, TABLE_SIZE, endpoint=False)
+    t = np.arange(TABLE_SIZE, dtype=np.float32) * (2 * np.pi / TABLE_SIZE)
     wt = np.zeros(TABLE_SIZE, dtype=np.float32)
-    for h in [1, 2, 3, 5, 8]: # Fibonacci harmonics
+    harmonics = np.array([1, 2, 3, 5, 8], dtype=np.int32)  # Fibonacci harmonics
+    for h in harmonics:
         wt += np.sin(h * t) / h
     return wt
 
@@ -45,6 +58,7 @@ def generate_noise():
 
 # --- 2D Wavetable Generation ---
 
+@njit(cache=True)
 def generate_2d_wavetable(x_steps=16, y_steps=16):
     """
     Generates a 2D wavetable using bilinear interpolation.

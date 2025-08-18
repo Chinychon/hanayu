@@ -1,6 +1,7 @@
 # audio/modulation.py
 import numpy as np
 from numba import njit
+from constants import MIN_ATTACK_SAMPLES, MIN_DECAY_RELEASE_SAMPLES
 
 @njit(cache=True)
 def lfo_process(phases, rates, shape, sample_rate, table_size=2048):
